@@ -1,0 +1,17 @@
+name: "Braun 2099"
+author: "oleggaponov"
+category: "minimal"
+aspect: "16:10"
+menu_bar_safe: true
+recommended_seed: 2099
+negative_hints: "text, brand logos, messy cables, busy background, noise"
+base_prompt: >
+  Dieter Rams inspired futuristic precision object, bead-blasted anodized aluminum
+  chassis with recessed optical glass ring and micro-perforated acoustic grille,
+  positioned in lower-right third with calm open backdrop across top and left,
+  macro industrial product photography, soft diffused studio light
+variants:
+  dark:
+    lighting: "space black aluminum finish, matte charcoal backdrop, subtle warm LED filament accent"
+  light:
+    lighting: "warm silver aluminum finish, soft alabaster studio backdrop, crisp natural shadow"

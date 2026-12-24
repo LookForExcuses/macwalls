@@ -1,0 +1,16 @@
+name: "Cyber-Zen Obsidian"
+author: "oleggaponov"
+category: "abstract"
+aspect: "16:10"
+menu_bar_safe: true
+recommended_seed: 9042
+negative_hints: "text, watermark, chaotic fractals, bright top edge"
+base_prompt: >
+  Sculpted liquid obsidian waves frozen in motion with translucent frosted quartz
+  ridges, serene minimalist zen composition, smooth gradient top band,
+  raytraced glass refraction, studio macro render, calm editorial aesthetic
+variants:
+  dark:
+    lighting: "deep carbon black obsidian, subtle cyan-white subsurface edge glow"
+  light:
+    lighting: "frosted pearl ceramic and translucent ice glass, soft daylight bounce"

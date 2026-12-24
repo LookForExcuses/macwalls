@@ -1,0 +1,17 @@
+name: "Futuristic Liquid Titanium"
+author: "oleggaponov"
+category: "industrial"
+aspect: "16:10"
+menu_bar_safe: true
+recommended_seed: 4201
+negative_hints: "text, watermark, logo, cluttered top edge, oversaturated neon, people"
+base_prompt: >
+  Minimalist futuristic architectural sculpture made of brushed dark titanium
+  and frosted smoked glass, clean geometric bevels, subtle volumetric mist,
+  generous clean negative space in the upper and left areas for macOS desktop clarity,
+  industrial design photography, medium format lens, ultra-clean surfaces
+variants:
+  dark:
+    lighting: "midnight obsidian studio lighting, deep graphite shadows, single warm amber rim light"
+  light:
+    lighting: "soft overcast nordic daylight, silver anodized aluminum reflections, airy pale mist"

@@ -1,0 +1,16 @@
+name: "Aurora Neural Grid"
+author: "oleggaponov"
+category: "futuristic"
+aspect: "16:10"
+menu_bar_safe: true
+recommended_seed: 5518
+negative_hints: "text, numbers, HUD clutter, watermark, harsh neon rainbow"
+base_prompt: >
+  Translucent smoked optical glass ribbons floating over a dark matte carbon plane,
+  precision micro-grid etched faintly in deep shadow, calm uncluttered top edge
+  suited for macOS notch and menu bar, architectural light study, ultra sharp
+variants:
+  dark:
+    lighting: "midnight graphite void, controlled amber and cool titanium light caustics"
+  light:
+    lighting: "frosted silver glass ribbons over warm platinum paper-matte surface"
