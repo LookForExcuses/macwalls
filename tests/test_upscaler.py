@@ -2,7 +2,19 @@ from pathlib import Path
 
 from PIL import Image
 
-from macwalls.upscaler import DISPLAY_P3_ICC_PATH, choose_upscaler, upscale_and_fit
+from macwalls.upscaler import DISPLAY_P3_ICC_PATH, build_external_upscaler_command, choose_upscaler, upscale_and_fit
+
+
+def test_build_seedvr2_command_uses_low_ram_and_quantize(tmp_path: Path) -> None:
+    cmd = build_external_upscaler_command(
+        backend="seedvr2",
+        input_path=tmp_path / "raw.png",
+        intermediate_path=tmp_path / "up.png",
+    )
+    assert cmd[0] == "mflux-upscale-seedvr2"
+    assert "--quantize" in cmd
+    assert "4" in cmd
+    assert "--low-ram" in cmd
 
 
 def test_choose_upscaler_falls_back_to_pillow_when_binary_missing(monkeypatch) -> None:

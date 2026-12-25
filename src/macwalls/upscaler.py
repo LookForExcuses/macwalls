@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import shutil
-import subprocess
 from pathlib import Path
 
 from PIL import Image, ImageFilter, ImageOps
+
+from macwalls.generator import stream_subprocess
 
 DISPLAY_P3_ICC_PATH = Path("/System/Library/ColorSync/Profiles/Display P3.icc")
 
@@ -47,11 +48,29 @@ def apply_menu_bar_vignette(image: Image.Image, strip_ratio: float = 0.045, max_
     return composited.convert("RGB")
 
 
-def _run_external_upscaler(backend: str, input_path: Path, intermediate_path: Path) -> Path:
+def build_external_upscaler_command(
+    backend: str,
+    input_path: Path,
+    intermediate_path: Path,
+    quantize: int = 4,
+    low_ram: bool = True,
+) -> list[str]:
+    """Build CLI command for an external AI upscaling backend."""
     if backend == "seedvr2":
-        cmd = ["mflux-upscale-seedvr2", "--image-path", str(input_path), "--output", str(intermediate_path)]
-    elif backend == "realesrgan":
         cmd = [
+            "mflux-upscale-seedvr2",
+            "--image-path",
+            str(input_path),
+            "--output",
+            str(intermediate_path),
+            "--quantize",
+            str(quantize),
+        ]
+        if low_ram:
+            cmd.append("--low-ram")
+        return cmd
+    if backend == "realesrgan":
+        return [
             "realesrgan-ncnn-vulkan",
             "-i",
             str(input_path),
@@ -60,13 +79,32 @@ def _run_external_upscaler(backend: str, input_path: Path, intermediate_path: Pa
             "-n",
             "realesrgan-x4plus",
         ]
-    else:
+    return []
+
+
+def _run_external_upscaler(
+    backend: str,
+    input_path: Path,
+    intermediate_path: Path,
+    quantize: int = 4,
+    low_ram: bool = True,
+) -> Path:
+    cmd = build_external_upscaler_command(
+        backend=backend,
+        input_path=input_path,
+        intermediate_path=intermediate_path,
+        quantize=quantize,
+        low_ram=low_ram,
+    )
+    if not cmd:
         return input_path
 
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    if result.returncode != 0 or not intermediate_path.is_file():
-        detail = result.stderr.strip() or result.stdout.strip() or "unknown error"
-        raise UpscaleError(f"{backend} failed: {detail}")
+    if intermediate_path.exists():
+        intermediate_path.unlink()
+
+    stream_subprocess(cmd, UpscaleError)
+    if not intermediate_path.is_file():
+        raise UpscaleError(f"{backend} finished without creating {intermediate_path}")
     return intermediate_path
 
 

@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import shutil
+import signal
 import subprocess
+import threading
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,6 +28,54 @@ def select_mflux_executable(model: str) -> str:
     if "z-image" in lowered:
         return "mflux-generate-z-image"
     return "mflux-generate"
+
+
+def stream_subprocess(cmd: list[str], error_cls: type[RuntimeError]) -> None:
+    """Run a child CLI while streaming stdout/stderr live and forwarding SIGTERM."""
+    env = {**os.environ, "PYTHONUNBUFFERED": "1"}
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+        env=env,
+    )
+    tail: deque[str] = deque(maxlen=25)
+    in_main_thread = threading.current_thread() is threading.main_thread()
+    prev_sigterm = signal.getsignal(signal.SIGTERM) if in_main_thread else None
+
+    def _forward_sigterm(_signum: int, _frame: object) -> None:
+        if proc.poll() is None:
+            proc.terminate()
+        raise SystemExit(143)
+
+    if in_main_thread:
+        signal.signal(signal.SIGTERM, _forward_sigterm)
+
+    try:
+        if proc.stdout is not None:
+            for raw_line in proc.stdout:
+                line = raw_line.replace("\r", "\n").strip()
+                if line:
+                    tail.append(line)
+                    print(line, flush=True)
+        returncode = proc.wait()
+    except BaseException:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        raise
+    finally:
+        if in_main_thread and prev_sigterm is not None:
+            signal.signal(signal.SIGTERM, prev_sigterm)
+
+    if returncode != 0:
+        detail = "\n".join(tail) or "unknown error"
+        raise error_cls(f"{cmd[0]} failed ({returncode}): {detail}")
 
 
 @dataclass(frozen=True)
@@ -90,10 +142,8 @@ def run_generation(plan: GenerationPlan, dry_run: bool = False) -> list[str]:
         plan.raw_output_path.unlink()
     if plan.stepwise_dir is not None:
         plan.stepwise_dir.mkdir(parents=True, exist_ok=True)
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    if result.returncode != 0:
-        detail = result.stderr.strip() or result.stdout.strip() or "unknown error"
-        raise GenerationError(f"{executable} failed ({result.returncode}): {detail}")
+
+    stream_subprocess(cmd, GenerationError)
     if not plan.raw_output_path.is_file():
         raise GenerationError(f"Expected output file was not created: {plan.raw_output_path}")
     return cmd

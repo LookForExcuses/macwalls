@@ -26,12 +26,12 @@ struct MacWallsNativeApp: App {
         }
         .defaultSize(width: 1020, height: 660)
 
-        MenuBarExtra("MacWalls", systemImage: "sparkles.rectangle.stack") {
+        MenuBarExtra("MacWalls", systemImage: "rectangle.inset.filled") {
             VStack(alignment: .leading, spacing: 10) {
-                Text("MacWalls • Apple MLX")
+                Text("MacWalls Studio")
                     .font(.headline)
 
-                Text(vm.statusText)
+                Text(vm.isGenerating ? "\(vm.currentStageLabel) (\(vm.formattedElapsed))" : vm.statusText)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -48,17 +48,24 @@ struct MacWallsNativeApp: App {
                     }
                 }
 
-                Button {
-                    vm.generate(applyAfter: true)
-                } label: {
-                    Label("Новая обоина и применить", systemImage: "sparkles")
+                if vm.isGenerating {
+                    Button(role: .destructive) {
+                        vm.cancelGeneration()
+                    } label: {
+                        Label("Остановить генерацию", systemImage: "stop.fill")
+                    }
+                } else {
+                    Button {
+                        vm.generate(applyAfter: true)
+                    } label: {
+                        Label("Создать и поставить на экран", systemImage: "photo.on.rectangle")
+                    }
                 }
-                .disabled(vm.isGenerating)
 
                 Button {
                     vm.applyCurrentWallpaper()
                 } label: {
-                    Label("Применить текущую", systemImage: "desktopcomputer")
+                    Label("Поставить текущие обои", systemImage: "desktopcomputer")
                 }
                 .disabled(vm.latestOutputURL == nil || vm.isGenerating)
 

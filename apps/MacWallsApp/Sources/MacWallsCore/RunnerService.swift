@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 
 public struct ResolvedToolchain: Sendable {
@@ -28,6 +29,8 @@ public final class MacWallsViewModel: ObservableObject {
     @Published public var currentStep: Int = 0
     @Published public var totalSteps: Int = 4
     @Published public var progress: Double = 0.0
+    @Published public var currentStageLabel: String = "Ожидание"
+    @Published public var elapsedSeconds: Int = 0
     @Published public var statusText: String = "Готов к генерации"
     @Published public var previewImage: NSImage?
     @Published public var depthMaskImage: NSImage?
@@ -41,6 +44,8 @@ public final class MacWallsViewModel: ObservableObject {
     private var pollTimer: Timer?
     private var activeStepwiseDir: URL?
     private var lastLoadedStepURL: URL?
+    private var generationStartedAt: Date?
+    private var isInPostGenerationStage: Bool = false
 
     public let outputDirectory: URL
 
@@ -48,11 +53,17 @@ public final class MacWallsViewModel: ObservableObject {
         let pictures = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Pictures")
         self.outputDirectory = outputDirectory ?? pictures.appendingPathComponent("MacWalls", isDirectory: true)
-        loadExistingPreviewIfPresent()
+        loadExistingPreviewForSelection()
     }
 
     public var selectedPreset: PresetItem? {
         presets.first { $0.slug == selectedPresetSlug }
+    }
+
+    public var formattedElapsed: String {
+        let mins = elapsedSeconds / 60
+        let secs = elapsedSeconds % 60
+        return String(format: "%02d:%02d", mins, secs)
     }
 
     public func bootstrap() {
@@ -85,9 +96,10 @@ public final class MacWallsViewModel: ObservableObject {
         if let doc {
             self.doctor = doc
             self.totalSteps = max(1, doc.steps)
-            self.statusText = "Готов • \(doc.targetWidth)×\(doc.targetHeight) (\(doc.model), \(doc.quantize)-bit)"
+            self.statusText = "Готов (\(doc.targetWidth)×\(doc.targetHeight), \(doc.model), \(doc.quantize)-bit)"
         } else {
-            self.statusText = "CLI macwalls не найден — проверьте путь к репозиторию"
+            self.statusText = "CLI macwalls не найден, проверьте путь к репозиторию"
+            self.errorMessage = "Исполняемый файл macwalls не найден в PATH или рядом с приложением."
         }
 
         if let list, !list.isEmpty {
@@ -113,7 +125,7 @@ public final class MacWallsViewModel: ObservableObject {
                 self.doctor = doc
                 self.totalSteps = max(1, doc.steps)
                 if !self.isGenerating {
-                    self.statusText = "Готов • \(doc.targetWidth)×\(doc.targetHeight) (\(doc.model), \(doc.quantize)-bit)"
+                    self.statusText = "Готов (\(doc.targetWidth)×\(doc.targetHeight), \(doc.model), \(doc.quantize)-bit)"
                 }
             }
         }
@@ -128,6 +140,10 @@ public final class MacWallsViewModel: ObservableObject {
 
     public func randomizeSeed() {
         seedText = String(Int.random(in: 1000...99999))
+    }
+
+    public func clearError() {
+        errorMessage = nil
     }
 
     public func generate(applyAfter: Bool = false) {
@@ -163,9 +179,13 @@ public final class MacWallsViewModel: ObservableObject {
         appendLog("$ macwalls " + args.joined(separator: " "))
 
         isGenerating = true
+        isInPostGenerationStage = false
         currentStep = 0
         progress = 0.05
-        statusText = "Запуск MLX-пайплайна…"
+        elapsedSeconds = 0
+        generationStartedAt = Date()
+        currentStageLabel = "Запуск MLX"
+        statusText = "Подготовка модели и параметров..."
         activeStepwiseDir = stepwiseDir
         lastLoadedStepURL = nil
 
@@ -188,7 +208,7 @@ public final class MacWallsViewModel: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 for line in lines {
-                    self.appendLog(line)
+                    self.handleOutputLine(line)
                 }
             }
         }
@@ -207,6 +227,7 @@ public final class MacWallsViewModel: ObservableObject {
         } catch {
             isGenerating = false
             progress = 0
+            currentStageLabel = "Ошибка"
             errorMessage = "Не удалось запустить macwalls: \(error.localizedDescription)"
             statusText = "Ошибка запуска"
             try? FileManager.default.removeItem(at: stepwiseDir)
@@ -214,11 +235,16 @@ public final class MacWallsViewModel: ObservableObject {
     }
 
     public func cancelGeneration() {
-        activeProcess?.terminate()
+        guard let proc = activeProcess else { return }
+        let parentPid = proc.processIdentifier
+        terminateChildProcesses(of: parentPid)
+        proc.terminate()
         stopStepwisePolling()
         isGenerating = false
-        statusText = "Отменено пользователем"
-        appendLog("Процесс остановлен пользователем.")
+        isInPostGenerationStage = false
+        currentStageLabel = "Отменено"
+        statusText = "Генерация остановлена"
+        appendLog("Процесс остановлен пользователем (PID \(parentPid)).")
         if let dir = activeStepwiseDir {
             try? FileManager.default.removeItem(at: dir)
             activeStepwiseDir = nil
@@ -228,7 +254,7 @@ public final class MacWallsViewModel: ObservableObject {
     public func extractDepthMaskOnly() {
         guard !isGenerating else { return }
         guard let sourceURL = currentPreviewFileURL() else {
-            errorMessage = "Нет готового PNG-файла для извлечения маски."
+            errorMessage = "Сначала создайте PNG-файл обоев для выбранного пресета."
             return
         }
 
@@ -240,8 +266,12 @@ public final class MacWallsViewModel: ObservableObject {
         }
         appendLog("$ macwalls " + args.joined(separator: " "))
         isGenerating = true
+        isInPostGenerationStage = true
         progress = 0.45
-        statusText = "Извлечение Depth Clock маски (Apple Vision)…"
+        elapsedSeconds = 0
+        generationStartedAt = Date()
+        currentStageLabel = "Маска глубины"
+        statusText = "Извлечение маски переднего плана (Vision)..."
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: toolchain.executablePath)
@@ -259,7 +289,7 @@ public final class MacWallsViewModel: ObservableObject {
             guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return }
             let lines = text.split(whereSeparator: \.isNewline).map(String.init)
             Task { @MainActor [weak self] in
-                lines.forEach { self?.appendLog($0) }
+                lines.forEach { self?.handleOutputLine($0) }
             }
         }
 
@@ -270,8 +300,10 @@ public final class MacWallsViewModel: ObservableObject {
             pipe.fileHandleForReading.readabilityHandler = nil
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                self.stopStepwisePolling()
                 self.activeProcess = nil
                 self.isGenerating = false
+                self.isInPostGenerationStage = false
                 if proc.terminationStatus == 0 {
                     if FileManager.default.fileExists(atPath: maskURL.path),
                        let img = NSImage(contentsOf: maskURL) {
@@ -280,11 +312,13 @@ public final class MacWallsViewModel: ObservableObject {
                         self.showDepthClockPreview = true
                     }
                     self.progress = 1.0
-                    self.statusText = "Depth Clock маска готова"
+                    self.currentStageLabel = "Готово"
+                    self.statusText = "Маска глубины сохранена"
                 } else {
                     self.progress = 0
-                    self.statusText = "Ошибка depth-mask (код \(proc.terminationStatus))"
-                    self.errorMessage = self.logs.last ?? "Не удалось извлечь маску"
+                    self.currentStageLabel = "Ошибка"
+                    self.statusText = "Ошибка извлечения маски (код \(proc.terminationStatus))"
+                    self.errorMessage = self.logs.last ?? "Не удалось извлечь маску глубины."
                 }
             }
         }
@@ -292,9 +326,12 @@ public final class MacWallsViewModel: ObservableObject {
         do {
             try process.run()
             activeProcess = process
+            startStepwisePolling(stepwiseDir: nil)
         } catch {
             isGenerating = false
+            isInPostGenerationStage = false
             progress = 0
+            currentStageLabel = "Ошибка"
             errorMessage = "Не удалось запустить macwalls depth-mask: \(error.localizedDescription)"
             statusText = "Ошибка запуска"
         }
@@ -302,17 +339,86 @@ public final class MacWallsViewModel: ObservableObject {
 
     public func applyCurrentWallpaper() {
         guard let url = latestOutputURL, FileManager.default.fileExists(atPath: url.path) else {
-            errorMessage = "Сначала сгенерируйте файл обоев."
+            errorMessage = "Нет готового файла обоев для установки."
             return
         }
         do {
             for screen in NSScreen.screens {
                 try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
             }
-            statusText = "Обои применены на все экраны!"
+            statusText = "Обои установлены на все экраны"
             appendLog("Applied via NSWorkspace: \(url.path)")
         } catch {
-            errorMessage = "Ошибка применения обоев: \(error.localizedDescription)"
+            errorMessage = "Ошибка установки обоев: \(error.localizedDescription)"
+        }
+    }
+
+    public func loadExistingPreviewForSelection() {
+        guard !isGenerating else { return }
+        let previewVariant = mode == .light ? "light" : "dark"
+        let pngCandidate = outputDirectory.appendingPathComponent("\(selectedPresetSlug)-\(previewVariant).png")
+        let heicCandidate = outputDirectory.appendingPathComponent("\(selectedPresetSlug)-dynamic.heic")
+
+        if mode == .dynamic {
+            latestOutputURL = FileManager.default.fileExists(atPath: heicCandidate.path) ? heicCandidate : nil
+        } else {
+            latestOutputURL = FileManager.default.fileExists(atPath: pngCandidate.path) ? pngCandidate : nil
+        }
+
+        if FileManager.default.fileExists(atPath: pngCandidate.path),
+           let img = NSImage(contentsOf: pngCandidate) {
+            previewImage = img
+        } else {
+            previewImage = nil
+        }
+
+        let maskCandidate = outputDirectory.appendingPathComponent("\(selectedPresetSlug)-\(previewVariant).depth-mask.png")
+        if FileManager.default.fileExists(atPath: maskCandidate.path),
+           let maskImg = NSImage(contentsOf: maskCandidate) {
+            depthMaskImage = maskImg
+            latestDepthMaskURL = maskCandidate
+        } else {
+            depthMaskImage = nil
+            latestDepthMaskURL = nil
+        }
+    }
+
+    private func handleOutputLine(_ line: String) {
+        appendLog(line)
+        guard line.hasPrefix("[macwalls:stage] ") else { return }
+        let payload = String(line.dropFirst("[macwalls:stage] ".count))
+
+        if payload.hasPrefix("generate") {
+            isInPostGenerationStage = false
+            currentStageLabel = "Диффузия MLX"
+            statusText = "Генерация базового изображения..."
+            progress = max(progress, 0.12)
+        } else if payload.hasPrefix("upscale") {
+            isInPostGenerationStage = true
+            let isSeedVR2 = payload.contains("backend=seedvr2")
+            currentStageLabel = isSeedVR2 ? "Апскейл SeedVR2" : "Апскейл Retina"
+            statusText = isSeedVR2
+                ? "Апскейл SeedVR2 (при первом запуске скачиваются веса)..."
+                : "Подгонка под Retina и профиль Display P3..."
+            progress = max(progress, 0.84)
+        } else if payload.hasPrefix("package-heic") {
+            isInPostGenerationStage = true
+            currentStageLabel = "Сборка .heic"
+            statusText = "Упаковка динамических обоев..."
+            progress = max(progress, 0.90)
+        } else if payload.hasPrefix("depth-mask") {
+            isInPostGenerationStage = true
+            currentStageLabel = "Маска глубины"
+            statusText = "Вырезание переднего плана через Apple Vision..."
+            progress = max(progress, 0.94)
+        } else if payload.hasPrefix("apply") {
+            isInPostGenerationStage = true
+            currentStageLabel = "Рабочий стол"
+            statusText = "Установка обоев на экраны..."
+            progress = max(progress, 0.98)
+        } else if payload.hasPrefix("done") {
+            progress = 1.0
+            currentStageLabel = "Готово"
         }
     }
 
@@ -326,11 +432,17 @@ public final class MacWallsViewModel: ObservableObject {
         return FileManager.default.fileExists(atPath: candidate.path) ? candidate : nil
     }
 
-    private func startStepwisePolling(stepwiseDir: URL) {
+    private func startStepwisePolling(stepwiseDir: URL?) {
         stopStepwisePolling()
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: true) { [weak self] _ in
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.75, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.pollStepwiseFolder(stepwiseDir)
+                guard let self else { return }
+                if let started = self.generationStartedAt {
+                    self.elapsedSeconds = max(0, Int(Date().timeIntervalSince(started)))
+                }
+                if let stepwiseDir, !self.isInPostGenerationStage {
+                    self.pollStepwiseFolder(stepwiseDir)
+                }
             }
         }
     }
@@ -348,8 +460,9 @@ public final class MacWallsViewModel: ObservableObject {
         let expectedSteps = mode == .dynamic ? max(1, totalSteps * 2) : max(1, totalSteps)
         let inferredStep = min(expectedSteps, max(1, images.count - 1))
         currentStep = min(totalSteps, max(1, inferredStep))
-        progress = min(0.92, 0.1 + (Double(inferredStep) / Double(expectedSteps)) * 0.8)
-        statusText = "Генерация MLX • шаг \(inferredStep)/\(expectedSteps)…"
+        progress = min(0.78, 0.14 + (Double(inferredStep) / Double(expectedSteps)) * 0.64)
+        currentStageLabel = "Шаг \(inferredStep) из \(expectedSteps)"
+        statusText = "Диффузия MLX: шаг \(inferredStep) из \(expectedSteps)"
 
         if latest != lastLoadedStepURL, let img = NSImage(contentsOf: latest) {
             previewImage = img
@@ -361,6 +474,7 @@ public final class MacWallsViewModel: ObservableObject {
         stopStepwisePolling()
         activeProcess = nil
         isGenerating = false
+        isInPostGenerationStage = false
         try? FileManager.default.removeItem(at: stepwiseDir)
         activeStepwiseDir = nil
 
@@ -382,52 +496,30 @@ public final class MacWallsViewModel: ObservableObject {
             }
             currentStep = totalSteps
             progress = 1.0
-            statusText = "Готово • \(finalURL.lastPathComponent)"
+            currentStageLabel = "Готово"
+            statusText = "Готово: \(finalURL.lastPathComponent)"
         } else {
             progress = 0
-            statusText = "Ошибка генерации (код \(status))"
+            currentStageLabel = "Ошибка"
+            statusText = "Сбой генерации (код \(status))"
             if errorMessage == nil {
-                errorMessage = logs.last ?? "Процесс завершился с кодом \(status)"
+                errorMessage = logs.last ?? "Процесс завершился с кодом \(status). Откройте журнал для деталей."
             }
         }
     }
 
-    public func loadExistingPreviewForSelection() {
-        guard !isGenerating else { return }
-        let previewVariant = mode == .light ? "light" : "dark"
-        let pngCandidate = outputDirectory.appendingPathComponent("\(selectedPresetSlug)-\(previewVariant).png")
-        let heicCandidate = outputDirectory.appendingPathComponent("\(selectedPresetSlug)-dynamic.heic")
-
-        if mode == .dynamic, FileManager.default.fileExists(atPath: heicCandidate.path) {
-            latestOutputURL = heicCandidate
-        } else if FileManager.default.fileExists(atPath: pngCandidate.path) {
-            latestOutputURL = pngCandidate
-        }
-
-        if FileManager.default.fileExists(atPath: pngCandidate.path),
-           let img = NSImage(contentsOf: pngCandidate) {
-            previewImage = img
-        }
-
-        let maskCandidate = outputDirectory.appendingPathComponent("\(selectedPresetSlug)-\(previewVariant).depth-mask.png")
-        if FileManager.default.fileExists(atPath: maskCandidate.path),
-           let maskImg = NSImage(contentsOf: maskCandidate) {
-            depthMaskImage = maskImg
-            latestDepthMaskURL = maskCandidate
-        } else {
-            depthMaskImage = nil
-            latestDepthMaskURL = nil
-        }
-    }
-
-    private func loadExistingPreviewIfPresent() {
-        loadExistingPreviewForSelection()
+    private func terminateChildProcesses(of parentPid: Int32) {
+        let pkill = Process()
+        pkill.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
+        pkill.arguments = ["-TERM", "-P", String(parentPid)]
+        try? pkill.run()
+        pkill.waitUntilExit()
     }
 
     private func appendLog(_ line: String) {
         logs.append(line)
-        if logs.count > 200 {
-            logs.removeFirst(logs.count - 200)
+        if logs.count > 250 {
+            logs.removeFirst(logs.count - 250)
         }
     }
 

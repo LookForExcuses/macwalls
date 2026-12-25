@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "macwalls"
-version = "0.1.0"
+version = "0.1.1"
 description = "Local Apple Silicon (MLX) futuristic wallpaper generator, Retina upscaler, and macOS dynamic .heic builder"
 readme = "README.md"
 license = { text = "MIT" }

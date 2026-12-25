@@ -89,19 +89,24 @@ def test_run_generation_unlinks_stale_raw_file(tmp_path: Path, monkeypatch) -> N
     raw.write_bytes(b"stale")
     saw_existing_before_run = []
 
-    def fake_run(cmd, capture_output=True, text=True):
+    def fake_popen(cmd, stdout=None, stderr=None, text=True, bufsize=1, env=None):
         saw_existing_before_run.append(raw.exists())
         raw.write_bytes(b"fresh")
 
-        class Result:
+        class FakeProc:
             returncode = 0
-            stdout = ""
-            stderr = ""
+            stdout = iter(["step 1\n", "step 2\n"])
 
-        return Result()
+            def poll(self):
+                return 0
+
+            def wait(self, timeout=None):
+                return 0
+
+        return FakeProc()
 
     monkeypatch.setattr("shutil.which", lambda _name: "/usr/local/bin/mflux-generate-flux2")
-    monkeypatch.setattr("subprocess.run", fake_run)
+    monkeypatch.setattr("subprocess.Popen", fake_popen)
 
     plan = GenerationPlan(
         model="flux2-klein-4b",

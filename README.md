@@ -32,7 +32,7 @@
 
 ### Option A: Native macOS App (`.dmg` or build from source)
 
-Download `MacWalls-0.1.0-arm64.dmg` from [GitHub Releases](https://github.com/LookForExcuses/macwalls/releases), or build locally (Swift 5.10+ / macOS 14+):
+Download `MacWalls-0.1.1-arm64.dmg` from [GitHub Releases](https://github.com/LookForExcuses/macwalls/releases), or build locally (Swift 5.10+ / macOS 14+):
 
 ```bash
 # Install Python CLI environment + local MLX backend

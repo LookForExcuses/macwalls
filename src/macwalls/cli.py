@@ -158,9 +158,15 @@ def _cmd_generate(args: argparse.Namespace) -> int:
     try:
         plan, menu_bar_safe, profile = _build_plan(args, args.variant, raw_path, presets_dir)
         upscaler = choose_upscaler(args.upscaler, profile.preferred_upscaler)
+        if not args.dry_run:
+            print(
+                f"[macwalls:stage] generate model={profile.model} steps={profile.steps} "
+                f"size={profile.base_width}x{profile.base_height}",
+                flush=True,
+            )
         cmd = run_generation(plan, dry_run=args.dry_run)
     except (PresetError, ValueError, GenerationError) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        print(f"Error: {exc}", file=sys.stderr, flush=True)
         return 1
 
     if args.dry_run:
@@ -173,6 +179,11 @@ def _cmd_generate(args: argparse.Namespace) -> int:
         return 0
 
     try:
+        print(
+            f"[macwalls:stage] upscale backend={upscaler} "
+            f"target={profile.target_width}x{profile.target_height}",
+            flush=True,
+        )
         upscale_and_fit(
             input_path=raw_path,
             output_path=final_path,
@@ -182,21 +193,25 @@ def _cmd_generate(args: argparse.Namespace) -> int:
             menu_bar_safe=menu_bar_safe,
             apply_display_p3=not args.no_p3,
         )
-        print(f"Generated Retina wallpaper: {final_path}")
+        print(f"Generated Retina wallpaper: {final_path}", flush=True)
         if args.depth_mask:
+            print("[macwalls:stage] depth-mask", flush=True)
             sync_dir = DEFAULT_MYNOTCH_DEPTH_DIR if args.sync_mynotch else None
             mask_res = extract_depth_mask(final_path, sync_mynotch_dir=sync_dir)
             print(
                 f"Generated Depth Clock mask ({mask_res.backend}, "
-                f"coverage={mask_res.foreground_coverage:.1%}): {mask_res.mask_path}"
+                f"coverage={mask_res.foreground_coverage:.1%}): {mask_res.mask_path}",
+                flush=True,
             )
             if mask_res.synced_dir:
-                print(f"Synced depth pair to MyNotch Stage Mode: {mask_res.synced_dir}")
+                print(f"Synced depth pair to MyNotch Stage Mode: {mask_res.synced_dir}", flush=True)
         if args.apply:
+            print("[macwalls:stage] apply", flush=True)
             set_macos_wallpaper(final_path)
-            print("Applied wallpaper to all macOS desktops.")
+            print("Applied wallpaper to all macOS desktops.", flush=True)
+        print(f"[macwalls:stage] done output={final_path}", flush=True)
     except (UpscaleError, WallpaperApplyError, DepthMaskError) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        print(f"Error: {exc}", file=sys.stderr, flush=True)
         return 1
 
     return 0
@@ -215,14 +230,20 @@ def _cmd_dynamic(args: argparse.Namespace) -> int:
         try:
             plan, menu_bar_safe, profile = _build_plan(args, variant, raw_path, presets_dir)
             upscaler = choose_upscaler(args.upscaler, profile.preferred_upscaler)
+            if not args.dry_run:
+                print(
+                    f"[macwalls:stage] generate variant={variant} model={profile.model} steps={profile.steps}",
+                    flush=True,
+                )
             cmd = run_generation(plan, dry_run=args.dry_run)
         except (PresetError, ValueError, GenerationError) as exc:
-            print(f"Error: {exc}", file=sys.stderr)
+            print(f"Error: {exc}", file=sys.stderr, flush=True)
             return 1
 
         if args.dry_run:
             print(f"[{variant}] " + " ".join(cmd))
         else:
+            print(f"[macwalls:stage] upscale variant={variant} backend={upscaler}", flush=True)
             upscale_and_fit(
                 input_path=raw_path,
                 output_path=final_path,
@@ -233,20 +254,26 @@ def _cmd_dynamic(args: argparse.Namespace) -> int:
                 apply_display_p3=not args.no_p3,
             )
 
+    if not args.dry_run:
+        print("[macwalls:stage] package-heic", flush=True)
     result = create_dynamic_heic(
         dark_image=dark_final,
         light_image=light_final,
         output_heic=heic_path,
         dry_run=args.dry_run,
     )
-    print(result.message)
+    print(result.message, flush=True)
     if result.built and args.depth_mask:
+        print("[macwalls:stage] depth-mask", flush=True)
         sync_dir = DEFAULT_MYNOTCH_DEPTH_DIR if args.sync_mynotch else None
         mask_res = extract_depth_mask(dark_final, sync_mynotch_dir=sync_dir)
-        print(f"Generated Depth Clock mask ({mask_res.backend}): {mask_res.mask_path}")
+        print(f"Generated Depth Clock mask ({mask_res.backend}): {mask_res.mask_path}", flush=True)
     if result.built and args.apply:
+        print("[macwalls:stage] apply", flush=True)
         set_macos_wallpaper(result.output_heic)
-        print("Applied dynamic .heic wallpaper to all macOS desktops.")
+        print("Applied dynamic .heic wallpaper to all macOS desktops.", flush=True)
+    if not args.dry_run:
+        print(f"[macwalls:stage] done output={result.output_heic}", flush=True)
     return 0
 
 

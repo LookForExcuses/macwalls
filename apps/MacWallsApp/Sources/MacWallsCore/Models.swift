@@ -93,9 +93,9 @@ public enum UpscalerChoice: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .auto: return "Auto (Retina + P3)"
-        case .pillow: return "Retina Lanczos + P3"
-        case .seedvr2: return "SeedVR2 (Diffusion)"
+        case .auto: return "Auto (Retina + P3, ~1с)"
+        case .pillow: return "Retina Lanczos + P3 (быстро)"
+        case .seedvr2: return "SeedVR2 (долгий, скачивает веса)"
         case .realesrgan: return "Real-ESRGAN x4"
         }
     }
