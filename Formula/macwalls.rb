@@ -3,8 +3,8 @@ class Macwalls < Formula
 
   desc "Local Apple Silicon (MLX) futuristic wallpaper generator & Retina upscaler"
   homepage "https://github.com/LookForExcuses/macwalls"
-  url "https://github.com/LookForExcuses/macwalls/archive/refs/tags/v0.1.0.tar.gz"
-  sha256 "256ce08331cf173ba3dca2d434439e6ad0dfda02ea45432321979d15cac273d3"
+  url "https://github.com/LookForExcuses/macwalls/archive/refs/tags/v0.1.1.tar.gz"
+  sha256 "42d7cdd397c5fa6a3a10b0426287dc470410b74cd8c0a457a3b6f1003ae03761"
   license "MIT"
 
   depends_on :macos
