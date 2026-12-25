@@ -6,6 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/LookForExcuses/macwalls/releases/latest"><img src="https://img.shields.io/badge/release-v0.2.0-F59E0B?style=flat-square&labelColor=0D1117" alt="Release v0.2.0"></a>
+  <a href="https://github.com/LookForExcuses/macwalls/releases"><img src="https://img.shields.io/github/downloads/LookForExcuses/macwalls/total?style=flat-square&label=downloads&color=34D399&labelColor=0D1117" alt="GitHub Downloads"></a>
   <img src="https://img.shields.io/badge/macOS-14.0%2B-94A3B8?style=flat-square&labelColor=0D1117" alt="macOS 14+">
   <img src="https://img.shields.io/badge/arch-Apple_Silicon-94A3B8?style=flat-square&labelColor=0D1117" alt="Apple Silicon">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-64748B?style=flat-square&labelColor=0D1117" alt="MIT License"></a>
