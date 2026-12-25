@@ -1,0 +1,16 @@
+name: "Monterey Ceramic Silk"
+author: "oleggaponov"
+category: "apple-studio"
+aspect: "16:10"
+menu_bar_safe: true
+recommended_seed: 8824
+negative_hints: "text, watermark, creases, rough cloth texture, dark vignette banding, clutter, noise"
+base_prompt: >
+  Flowing sculptural silk folds crafted from satin glazed porcelain and liquid iridescent resin,
+  concentrated gracefully below center with an expansive velvety smooth gradient spanning the upper frame,
+  soft volumetric rim glow, museum-grade studio gradient photography, silky zero-grain surfaces
+variants:
+  dark:
+    lighting: "velvet midnight obsidian fading into rich royal violet, electric magenta crest and warm copper edge glow"
+  light:
+    lighting: "creamy pearl silk palette with soft orchid lavender, blush rose and warm champagne rim light"

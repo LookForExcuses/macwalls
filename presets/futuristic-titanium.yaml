@@ -8,7 +8,7 @@ negative_hints: "text, watermark, logo, cluttered top edge, oversaturated neon, 
 base_prompt: >
   Minimalist futuristic architectural sculpture made of brushed dark titanium
   and frosted smoked glass, clean geometric bevels, subtle volumetric mist,
-  generous clean negative space in the upper and left areas for macOS desktop clarity,
+  generous clean negative space in the upper and left areas for visual clarity,
   industrial design photography, medium format lens, ultra-clean surfaces
 variants:
   dark:

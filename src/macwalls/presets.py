@@ -1,4 +1,4 @@
-"""YAML preset discovery and prompt composition for Mac wallpapers."""
+"""YAML preset discovery, color palettes, and prompt composition for Mac wallpapers."""
 
 from __future__ import annotations
 
@@ -10,6 +10,36 @@ import yaml
 
 class PresetError(ValueError):
     """Raised when a preset file or variant cannot be loaded."""
+
+
+PALETTE_MODIFIERS: dict[str, tuple[str, str]] = {
+    "auto": ("Из пресета", ""),
+    "apple-prism": (
+        "Apple Prism (Кобальт + Коралл)",
+        "vibrant saturated cobalt blue, electric cyan and warm coral sunset accents with rich chromatic glass refraction",
+    ),
+    "sonoma-sunset": (
+        "Солнечный закат (Янтарь + Фиолет)",
+        "rich golden amber, warm terracotta coral and deep twilight violet gradients with luminous horizon rim light",
+    ),
+    "emerald-gold": (
+        "Изумруд и золото",
+        "deep saturated emerald jade glass, teal ocean shadows and crisp brushed champagne gold caustic highlights",
+    ),
+    "monterey-violet": (
+        "Ультрамарин и маджента",
+        "deep royal indigo, vibrant orchid magenta and glowing amethyst purple studio lighting",
+    ),
+    "nordic-ice": (
+        "Арктический циан",
+        "crisp glacier cyan, luminous cerulean blue and clean pearlescent silver light",
+    ),
+}
+
+DEFAULT_NEGATIVE_HINTS = (
+    "text, watermark, signature, logo, UI frame, window chrome, status bar, "
+    "muddy darks, flat washed out colors, banding, harsh noise, pixelated, low contrast"
+)
 
 
 @dataclass(frozen=True)
@@ -100,19 +130,46 @@ def compose_prompt(
     preset: Preset,
     variant: str = "dark",
     extra_prompt: str | None = None,
+    palette: str = "auto",
 ) -> str:
-    """Combine base prompt, variant lighting, and optional user modifiers."""
+    """Combine base prompt, variant lighting, palette mood, and optional modifiers."""
     if variant not in preset.variants:
         available = ", ".join(preset.variants.keys())
         raise PresetError(f"Preset '{preset.slug}' has no variant '{variant}'. Available: {available}")
+    if palette not in PALETTE_MODIFIERS:
+        available = ", ".join(PALETTE_MODIFIERS.keys())
+        raise PresetError(f"Unknown palette '{palette}'. Available: {available}")
 
     variant_data = preset.variants[variant]
     parts = [preset.base_prompt]
     lighting = str(variant_data.get("lighting", "")).strip()
     if lighting:
         parts.append(lighting)
+    palette_prompt = PALETTE_MODIFIERS[palette][1]
+    if palette_prompt:
+        parts.append(palette_prompt)
     if preset.menu_bar_safe:
         parts.append("calm smooth uncluttered negative space across the upper frame")
     if extra_prompt:
         parts.append(extra_prompt.strip())
     return ", ".join(parts)
+
+
+def compose_negative_prompt(preset: Preset | None = None, extra_negative: str | None = None) -> str:
+    """Merge preset negative hints with baseline anti-artifact guidance."""
+    chunks: list[str] = []
+    if preset and preset.negative_hints:
+        chunks.append(preset.negative_hints.strip())
+    chunks.append(DEFAULT_NEGATIVE_HINTS)
+    if extra_negative and extra_negative.strip():
+        chunks.append(extra_negative.strip())
+
+    seen: set[str] = set()
+    unique_tokens: list[str] = []
+    for chunk in chunks:
+        for token in (part.strip() for part in chunk.split(",")):
+            lowered = token.lower()
+            if token and lowered not in seen:
+                seen.add(lowered)
+                unique_tokens.append(token)
+    return ", ".join(unique_tokens)

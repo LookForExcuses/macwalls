@@ -83,6 +83,58 @@ public enum DisplayTarget: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+public enum PaletteChoice: String, CaseIterable, Identifiable, Sendable {
+    case auto
+    case applePrism = "apple-prism"
+    case sonomaSunset = "sonoma-sunset"
+    case emeraldGold = "emerald-gold"
+    case montereyViolet = "monterey-violet"
+    case nordicIce = "nordic-ice"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .auto: return "Из пресета"
+        case .applePrism: return "Apple Prism (Кобальт + Коралл)"
+        case .sonomaSunset: return "Солнечный закат (Янтарь)"
+        case .emeraldGold: return "Изумруд и золото"
+        case .montereyViolet: return "Ультрамарин и маджента"
+        case .nordicIce: return "Арктический циан"
+        }
+    }
+}
+
+public enum QualityChoice: String, CaseIterable, Identifiable, Sendable {
+    case studio
+    case fast
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .studio: return "Студия (8 шагов)"
+        case .fast: return "Быстро (4 шага)"
+        }
+    }
+}
+
+public enum ColorGradeChoice: String, CaseIterable, Identifiable, Sendable {
+    case vivid
+    case natural
+    case raw
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .vivid: return "Vivid XDR"
+        case .natural: return "Natural"
+        case .raw: return "Без коррекции"
+        }
+    }
+}
+
 public enum UpscalerChoice: String, CaseIterable, Identifiable, Sendable {
     case auto
     case pillow
@@ -106,6 +158,10 @@ public struct GenerationRequest: Sendable {
     public let mode: WallpaperMode
     public let display: DisplayTarget
     public let upscaler: UpscalerChoice
+    public let palette: PaletteChoice
+    public let quality: QualityChoice
+    public let grade: ColorGradeChoice
+    public let batchCount: Int
     public let modelOverride: String?
     public let extraPrompt: String
     public let seed: Int?
@@ -121,6 +177,10 @@ public struct GenerationRequest: Sendable {
         mode: WallpaperMode,
         display: DisplayTarget,
         upscaler: UpscalerChoice,
+        palette: PaletteChoice = .auto,
+        quality: QualityChoice = .studio,
+        grade: ColorGradeChoice = .vivid,
+        batchCount: Int = 1,
         modelOverride: String? = nil,
         extraPrompt: String,
         seed: Int?,
@@ -135,6 +195,10 @@ public struct GenerationRequest: Sendable {
         self.mode = mode
         self.display = display
         self.upscaler = upscaler
+        self.palette = palette
+        self.quality = quality
+        self.grade = grade
+        self.batchCount = batchCount
         self.modelOverride = modelOverride
         self.extraPrompt = extraPrompt
         self.seed = seed
@@ -183,11 +247,18 @@ public func buildMacwallsCLIArguments(for request: GenerationRequest) -> [String
 
     args.append(contentsOf: [
         "--preset", request.presetSlug,
+        "--palette", request.palette.rawValue,
+        "--quality", request.quality.rawValue,
+        "--grade", request.grade.rawValue,
         "--display", request.display.rawValue,
         "--upscaler", request.upscaler.rawValue,
         "--output-dir", request.outputDir.path,
         "--stepwise-dir", request.stepwiseDir.path,
     ])
+
+    if request.mode != .dynamic && request.batchCount > 1 {
+        args.append(contentsOf: ["--batch", String(request.batchCount)])
+    }
 
     if let model = request.modelOverride?.trimmingCharacters(in: .whitespacesAndNewlines),
        !model.isEmpty,

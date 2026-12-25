@@ -78,6 +78,12 @@ def stream_subprocess(cmd: list[str], error_cls: type[RuntimeError]) -> None:
         raise error_cls(f"{cmd[0]} failed ({returncode}): {detail}")
 
 
+def supports_negative_prompt(model: str) -> bool:
+    """Return True only for mflux model families that accept --negative-prompt."""
+    lowered = model.lower()
+    return not any(token in lowered for token in ("flux2", "flux3", "ideogram", "sensenova"))
+
+
 @dataclass(frozen=True)
 class GenerationPlan:
     """All parameters required for a reproducible local generation run."""
@@ -90,7 +96,10 @@ class GenerationPlan:
     base_width: int
     base_height: int
     raw_output_path: Path
+    negative_prompt: str | None = None
+    guidance: float | None = None
     low_ram: bool = False
+    vae_tiling: bool = False
     stepwise_dir: Path | None = None
 
     def build_command(self) -> list[str]:
@@ -114,8 +123,14 @@ class GenerationPlan:
             "--output",
             str(self.raw_output_path),
         ]
+        if self.negative_prompt and supports_negative_prompt(self.model):
+            cmd.extend(["--negative-prompt", self.negative_prompt])
+        if self.guidance is not None:
+            cmd.extend(["--guidance", str(self.guidance)])
         if self.low_ram:
             cmd.append("--low-ram")
+        elif self.vae_tiling:
+            cmd.append("--vae-tiling")
         if self.stepwise_dir is not None:
             cmd.extend(["--stepwise-image-output-dir", str(self.stepwise_dir)])
         return cmd

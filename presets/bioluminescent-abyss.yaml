@@ -1,0 +1,16 @@
+name: "Bioluminescent Abyss"
+author: "oleggaponov"
+category: "futuristic"
+aspect: "16:10"
+menu_bar_safe: true
+recommended_seed: 7349
+negative_hints: "text, watermark, fish, cluttered coral texture, muddy blacks, harsh grain"
+base_prompt: >
+  Organic sculptural blooms of blown Venetian crystal and liquid metal suspended in calm deep water darkness,
+  positioned in lower two-thirds with smooth uncluttered midnight blue negative space across the upper frame,
+  glowing internal subsurface filaments, high contrast macro studio lighting, ultra clean edges
+variants:
+  dark:
+    lighting: "deep abyssal navy void illuminated by radiant turquoise, warm tangerine and emerald subsurface glow"
+  light:
+    lighting: "frosted sea-glass teal and translucent champagne crystal over soft bright silver-blue backdrop"

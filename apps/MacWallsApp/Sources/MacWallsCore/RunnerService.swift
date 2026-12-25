@@ -12,9 +12,13 @@ public struct ResolvedToolchain: Sendable {
 public final class MacWallsViewModel: ObservableObject {
     @Published public var presets: [PresetItem] = []
     @Published public var doctor: DoctorInfo?
-    @Published public var selectedPresetSlug: String = "futuristic-titanium"
+    @Published public var selectedPresetSlug: String = "sequoia-prism"
     @Published public var mode: WallpaperMode = .dark
     @Published public var display: DisplayTarget = .auto
+    @Published public var palette: PaletteChoice = .auto
+    @Published public var quality: QualityChoice = .studio
+    @Published public var grade: ColorGradeChoice = .vivid
+    @Published public var batchCount: Int = 1
     @Published public var upscaler: UpscalerChoice = .auto
     @Published public var modelChoice: String = "auto"
     @Published public var extraPrompt: String = ""
@@ -27,13 +31,16 @@ public final class MacWallsViewModel: ObservableObject {
 
     @Published public var isGenerating: Bool = false
     @Published public var currentStep: Int = 0
-    @Published public var totalSteps: Int = 4
+    @Published public var totalSteps: Int = 8
+    @Published public var currentBatchIndex: Int = 1
+    @Published public var batchTotal: Int = 1
     @Published public var progress: Double = 0.0
     @Published public var currentStageLabel: String = "Ожидание"
     @Published public var elapsedSeconds: Int = 0
     @Published public var statusText: String = "Готов к генерации"
     @Published public var previewImage: NSImage?
     @Published public var depthMaskImage: NSImage?
+    @Published public var generatedBatchURLs: [URL] = []
     @Published public var latestOutputURL: URL?
     @Published public var latestDepthMaskURL: URL?
     @Published public var logs: [String] = []
@@ -81,7 +88,7 @@ public final class MacWallsViewModel: ObservableObject {
 
         async let fetchedDoctor: DoctorInfo? = Self.runJSONCommand(
             toolchain: toolchain,
-            arguments: ["doctor", "--display", display.rawValue, "--json"],
+            arguments: ["doctor", "--display", display.rawValue, "--quality", quality.rawValue, "--json"],
             as: DoctorInfo.self
         )
         async let fetchedPresets: [PresetItem]? = Self.runJSONCommand(
@@ -119,7 +126,7 @@ public final class MacWallsViewModel: ObservableObject {
             let toolchain = Self.resolveToolchain()
             if let doc = await Self.runJSONCommand(
                 toolchain: toolchain,
-                arguments: ["doctor", "--display", display.rawValue, "--json"],
+                arguments: ["doctor", "--display", display.rawValue, "--quality", quality.rawValue, "--json"],
                 as: DoctorInfo.self
             ) {
                 self.doctor = doc
@@ -128,6 +135,23 @@ public final class MacWallsViewModel: ObservableObject {
                     self.statusText = "Готов (\(doc.targetWidth)×\(doc.targetHeight), \(doc.model), \(doc.quantize)-bit)"
                 }
             }
+        }
+    }
+
+    public func selectBatchVariant(_ url: URL) {
+        guard FileManager.default.fileExists(atPath: url.path),
+              let img = NSImage(contentsOf: url) else {
+            return
+        }
+        previewImage = img
+        latestOutputURL = url
+        depthMaskImage = nil
+        let stem = url.deletingPathExtension().lastPathComponent
+        let maskURL = url.deletingLastPathComponent().appendingPathComponent("\(stem).depth-mask.png")
+        if FileManager.default.fileExists(atPath: maskURL.path),
+           let maskImg = NSImage(contentsOf: maskURL) {
+            depthMaskImage = maskImg
+            latestDepthMaskURL = maskURL
         }
     }
 
@@ -152,18 +176,24 @@ public final class MacWallsViewModel: ObservableObject {
         logs.removeAll()
         depthMaskImage = nil
         latestDepthMaskURL = nil
+        generatedBatchURLs.removeAll()
 
         let toolchain = Self.resolveToolchain()
         let stepwiseDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("macwalls-steps-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: stepwiseDir, withIntermediateDirectories: true)
 
+        let effectiveBatch = mode == .dynamic ? 1 : max(1, min(6, batchCount))
         let parsedSeed = Int(seedText.trimmingCharacters(in: .whitespacesAndNewlines))
         let request = GenerationRequest(
             presetSlug: selectedPresetSlug,
             mode: mode,
             display: display,
             upscaler: upscaler,
+            palette: palette,
+            quality: quality,
+            grade: grade,
+            batchCount: effectiveBatch,
             modelOverride: modelChoice,
             extraPrompt: extraPrompt,
             seed: parsedSeed,
@@ -181,6 +211,8 @@ public final class MacWallsViewModel: ObservableObject {
         isGenerating = true
         isInPostGenerationStage = false
         currentStep = 0
+        currentBatchIndex = 1
+        batchTotal = effectiveBatch
         progress = 0.05
         elapsedSeconds = 0
         generationStartedAt = Date()
@@ -388,18 +420,52 @@ public final class MacWallsViewModel: ObservableObject {
         guard line.hasPrefix("[macwalls:stage] ") else { return }
         let payload = String(line.dropFirst("[macwalls:stage] ".count))
 
-        if payload.hasPrefix("generate") {
+        if payload.hasPrefix("batch ") {
+            if let index = Self.extractInt(named: "index", from: payload) {
+                currentBatchIndex = index
+            }
+            if let total = Self.extractInt(named: "total", from: payload) {
+                batchTotal = total
+            }
             isInPostGenerationStage = false
-            currentStageLabel = "Диффузия MLX"
+            lastLoadedStepURL = nil
+            currentStageLabel = "Вариант \(currentBatchIndex)/\(batchTotal)"
+            statusText = "Подготовка варианта \(currentBatchIndex) из \(batchTotal)..."
+        } else if payload.hasPrefix("generate") {
+            isInPostGenerationStage = false
+            if let stepsCount = Self.extractInt(named: "steps", from: payload) {
+                totalSteps = max(1, stepsCount)
+            }
+            if let dir = activeStepwiseDir {
+                try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+                    .forEach { try? FileManager.default.removeItem(at: $0) }
+                lastLoadedStepURL = nil
+            }
+            currentStageLabel = batchTotal > 1 ? "Вариант \(currentBatchIndex)/\(batchTotal) • MLX" : "Диффузия MLX"
             statusText = "Генерация базового изображения..."
             progress = max(progress, 0.12)
+        } else if payload.hasPrefix("preview ") {
+            let prefix = "preview output="
+            if payload.hasPrefix(prefix) {
+                let path = String(payload.dropFirst(prefix.count))
+                let url = URL(fileURLWithPath: path)
+                if FileManager.default.fileExists(atPath: url.path) {
+                    if !generatedBatchURLs.contains(url) {
+                        generatedBatchURLs.append(url)
+                    }
+                    latestOutputURL = url
+                    if let img = NSImage(contentsOf: url) {
+                        previewImage = img
+                    }
+                }
+            }
         } else if payload.hasPrefix("upscale") {
             isInPostGenerationStage = true
             let isSeedVR2 = payload.contains("backend=seedvr2")
-            currentStageLabel = isSeedVR2 ? "Апскейл SeedVR2" : "Апскейл Retina"
+            currentStageLabel = isSeedVR2 ? "Апскейл SeedVR2" : "Студия Retina + P3"
             statusText = isSeedVR2
                 ? "Апскейл SeedVR2 (при первом запуске скачиваются веса)..."
-                : "Подгонка под Retina и профиль Display P3..."
+                : "Цветокоррекция Vivid XDR и профиль Display P3..."
             progress = max(progress, 0.84)
         } else if payload.hasPrefix("package-heic") {
             isInPostGenerationStage = true
@@ -460,14 +526,31 @@ public final class MacWallsViewModel: ObservableObject {
         let expectedSteps = mode == .dynamic ? max(1, totalSteps * 2) : max(1, totalSteps)
         let inferredStep = min(expectedSteps, max(1, images.count - 1))
         currentStep = min(totalSteps, max(1, inferredStep))
-        progress = min(0.78, 0.14 + (Double(inferredStep) / Double(expectedSteps)) * 0.64)
-        currentStageLabel = "Шаг \(inferredStep) из \(expectedSteps)"
-        statusText = "Диффузия MLX: шаг \(inferredStep) из \(expectedSteps)"
+        let itemFraction = Double(inferredStep) / Double(expectedSteps)
+        if batchTotal > 1 {
+            let overall = (Double(currentBatchIndex - 1) + itemFraction) / Double(batchTotal)
+            progress = min(0.92, 0.08 + overall * 0.82)
+            currentStageLabel = "Вариант \(currentBatchIndex)/\(batchTotal) • Шаг \(inferredStep)/\(expectedSteps)"
+            statusText = "Серия \(currentBatchIndex)/\(batchTotal): шаг \(inferredStep) из \(expectedSteps)"
+        } else {
+            progress = min(0.78, 0.14 + itemFraction * 0.64)
+            currentStageLabel = "Шаг \(inferredStep) из \(expectedSteps)"
+            statusText = "Диффузия MLX: шаг \(inferredStep) из \(expectedSteps)"
+        }
 
         if latest != lastLoadedStepURL, let img = NSImage(contentsOf: latest) {
             previewImage = img
             lastLoadedStepURL = latest
         }
+    }
+
+    private static func extractInt(named key: String, from payload: String) -> Int? {
+        for token in payload.split(separator: " ") where token.hasPrefix("\(key)=") {
+            if let value = Int(token.dropFirst(key.count + 1)) {
+                return value
+            }
+        }
+        return nil
     }
 
     private func handleTermination(status: Int32, request: GenerationRequest, stepwiseDir: URL) {
@@ -479,13 +562,13 @@ public final class MacWallsViewModel: ObservableObject {
         activeStepwiseDir = nil
 
         if status == 0 {
-            let finalURL = request.finalOutputURL
-            if FileManager.default.fileExists(atPath: finalURL.path) {
-                latestOutputURL = finalURL
-                let previewURL = request.previewImageURL
+            let preferredURL = generatedBatchURLs.last ?? request.finalOutputURL
+            if FileManager.default.fileExists(atPath: preferredURL.path) {
+                latestOutputURL = preferredURL
+                let previewURL = generatedBatchURLs.last ?? request.previewImageURL
                 if let img = NSImage(contentsOf: previewURL) {
                     previewImage = img
-                } else if finalURL.pathExtension.lowercased() == "png", let img = NSImage(contentsOf: finalURL) {
+                } else if preferredURL.pathExtension.lowercased() == "png", let img = NSImage(contentsOf: preferredURL) {
                     previewImage = img
                 }
             }
@@ -497,7 +580,7 @@ public final class MacWallsViewModel: ObservableObject {
             currentStep = totalSteps
             progress = 1.0
             currentStageLabel = "Готово"
-            statusText = "Готово: \(finalURL.lastPathComponent)"
+            statusText = "Готово: \(preferredURL.lastPathComponent)"
         } else {
             progress = 0
             currentStageLabel = "Ошибка"

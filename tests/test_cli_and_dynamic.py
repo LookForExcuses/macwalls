@@ -34,6 +34,12 @@ def test_cli_generate_dry_run(tmp_path: Path, capsys) -> None:
             "braun-2099",
             "--variant",
             "dark",
+            "--palette",
+            "apple-prism",
+            "--quality",
+            "studio",
+            "--batch",
+            "3",
             "--display",
             "mbp16",
             "--output-dir",
@@ -49,7 +55,28 @@ def test_cli_generate_dry_run(tmp_path: Path, capsys) -> None:
     assert "3456x2234" in out
     assert "--seed 2099" in out
     assert "--low-ram" in out
+    assert "--negative-prompt" not in out
     assert "--stepwise-image-output-dir" in out
+    assert "Batch count:   3" in out
+
+    z_code = main(
+        [
+            "generate",
+            "--preset",
+            "sequoia-prism",
+            "--model",
+            "z-image-turbo",
+            "--display",
+            "mbp14",
+            "--output-dir",
+            str(tmp_path),
+            "--dry-run",
+        ]
+    )
+    assert z_code == 0
+    z_out = capsys.readouterr().out
+    assert "mflux-generate-z-image-turbo" in z_out
+    assert "--negative-prompt" in z_out
 
 
 def test_cli_dynamic_dry_run_writes_wallpapper_manifest(tmp_path: Path) -> None:

@@ -1,0 +1,16 @@
+name: "Tahoe Optical Caustics"
+author: "oleggaponov"
+category: "apple-studio"
+aspect: "16:10"
+menu_bar_safe: true
+recommended_seed: 5190
+negative_hints: "text, bubbles noise, murky water, dark muddy corners, CGI wireframe, watermark"
+base_prompt: >
+  Crystal clear sculptural ocean wave crest frozen in thick precision optical glass and liquid chrome,
+  luminous chromatic dispersion caustics dancing across dark sculptural curves,
+  clean tranquil horizon band across the top third, macro optical refraction study, ultra sharp studio render
+variants:
+  dark:
+    lighting: "deep oceanic sapphire backdrop, vibrant electric teal caustics, crisp silver-white specular crests"
+  light:
+    lighting: "sunlit crystal turquoise glass over bright glacier white backdrop, airy aqua refraction caustics"

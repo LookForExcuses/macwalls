@@ -16,6 +16,8 @@ DISPLAY_PROFILES: dict[str, tuple[int, int]] = {
     "xdr6k": (6016, 3384),
 }
 
+QUALITY_PROFILES = ("auto", "fast", "studio")
+
 _RESOLUTION_RE = re.compile(r"Resolution:\s*(\d+)\s*x\s*(\d+)")
 
 
@@ -35,6 +37,7 @@ class HardwareProfile:
     preferred_upscaler: str
     is_apple_silicon: bool
     low_ram: bool = False
+    quality: str = "studio"
 
 
 def detect_memory_gb() -> int:
@@ -107,43 +110,58 @@ def resolve_target_resolution(display: str) -> tuple[int, int]:
     raise ValueError(f"Unsupported display target '{display}'. Choose from: {valid}")
 
 
+def _default_steps_for_model(model: str, quality: str) -> int:
+    if quality == "fast":
+        return 4
+    lowered = model.lower()
+    if "z-image-turbo" in lowered:
+        return 9
+    if "dev" in lowered:
+        return 16
+    return 8
+
+
 def select_hardware_profile(
     display: str = "auto",
     memory_gb: int | None = None,
     model_override: str | None = None,
     quantize_override: int | None = None,
     steps_override: int | None = None,
+    quality: str = "auto",
 ) -> HardwareProfile:
     """Build a memory-safe generation profile tuned for the user's Mac."""
+    if quality not in QUALITY_PROFILES:
+        raise ValueError(f"Unsupported quality '{quality}'. Choose from: {', '.join(QUALITY_PROFILES)}")
+
+    resolved_quality = "studio" if quality == "auto" else quality
     mem = memory_gb if memory_gb is not None else detect_memory_gb()
     target_w, target_h = resolve_target_resolution(display)
     arch = platform.machine().lower()
 
     if mem <= 18:
         tier = "compact"
-        long_edge = 1280
+        long_edge = 1280 if resolved_quality == "fast" else 1360
         quantize = 4
-        steps = 4
         model = "flux2-klein-4b"
         upscaler = "pillow"
         low_ram = True
     elif mem <= 32:
         tier = "balanced"
-        long_edge = 1440
+        long_edge = 1440 if resolved_quality == "fast" else 1536
         quantize = 8
-        steps = 4
         model = "schnell"
         upscaler = "realesrgan"
         low_ram = False
     else:
         tier = "studio"
-        long_edge = 1536
+        long_edge = 1536 if resolved_quality == "fast" else 1664
         quantize = 8
-        steps = 4
         model = "schnell"
         upscaler = "seedvr2"
         low_ram = False
 
+    chosen_model = model_override or model
+    default_steps = _default_steps_for_model(chosen_model, resolved_quality)
     base_w, base_h = compute_base_size(target_w, target_h, long_edge)
 
     return HardwareProfile(
@@ -153,10 +171,11 @@ def select_hardware_profile(
         target_height=target_h,
         base_width=base_w,
         base_height=base_h,
-        model=model_override or model,
+        model=chosen_model,
         quantize=quantize_override if quantize_override is not None else quantize,
-        steps=steps_override if steps_override is not None else steps,
+        steps=steps_override if steps_override is not None else default_steps,
         preferred_upscaler=upscaler,
         is_apple_silicon=(arch == "arm64"),
         low_ram=low_ram,
+        quality=resolved_quality,
     )

@@ -38,6 +38,14 @@ def test_select_hardware_profile_tiers() -> None:
     assert balanced.tier == "balanced"
     assert balanced.quantize == 8
     assert balanced.preferred_upscaler == "realesrgan"
+    assert balanced.steps == 8
+
+    fast_compact = select_hardware_profile(display="mbp14", memory_gb=18, quality="fast")
+    assert fast_compact.steps == 4
+    assert fast_compact.base_width == 1280
+
+    z_studio = select_hardware_profile(display="mbp14", memory_gb=18, model_override="z-image-turbo")
+    assert z_studio.steps == 9
 
     studio = select_hardware_profile(display="studio5k", memory_gb=64)
     assert studio.tier == "studio"

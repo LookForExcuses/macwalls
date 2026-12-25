@@ -5,11 +5,15 @@ import Testing
 @Test
 func testBuildGenerateArguments() {
     let req = GenerationRequest(
-        presetSlug: "futuristic-titanium",
+        presetSlug: "sequoia-prism",
         mode: .dark,
         display: .mbp14,
         upscaler: .auto,
-        modelOverride: "schnell",
+        palette: .applePrism,
+        quality: .studio,
+        grade: .vivid,
+        batchCount: 3,
+        modelOverride: "z-image-turbo",
         extraPrompt: "film grain",
         seed: 4201,
         outputDir: URL(fileURLWithPath: "/tmp/out"),
@@ -24,15 +28,23 @@ func testBuildGenerateArguments() {
     #expect(args.first == "generate")
     #expect(args.contains("--variant"))
     #expect(args.contains("dark"))
+    #expect(args.contains("--palette"))
+    #expect(args.contains("apple-prism"))
+    #expect(args.contains("--quality"))
+    #expect(args.contains("studio"))
+    #expect(args.contains("--grade"))
+    #expect(args.contains("vivid"))
+    #expect(args.contains("--batch"))
+    #expect(args.contains("3"))
     #expect(args.contains("--model"))
-    #expect(args.contains("schnell"))
+    #expect(args.contains("z-image-turbo"))
     #expect(args.contains("--stepwise-dir"))
     #expect(args.contains("/tmp/steps"))
     #expect(args.contains("--depth-mask"))
     #expect(args.contains("--sync-mynotch"))
     #expect(args.contains("--apply"))
-    #expect(req.finalOutputURL.lastPathComponent == "futuristic-titanium-dark.png")
-    #expect(req.expectedDepthMaskURL.lastPathComponent == "futuristic-titanium-dark.depth-mask.png")
+    #expect(req.finalOutputURL.lastPathComponent == "sequoia-prism-dark.png")
+    #expect(req.expectedDepthMaskURL.lastPathComponent == "sequoia-prism-dark.depth-mask.png")
 }
 
 @Test

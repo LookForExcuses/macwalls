@@ -7,8 +7,8 @@ recommended_seed: 5518
 negative_hints: "text, numbers, HUD clutter, watermark, harsh neon rainbow"
 base_prompt: >
   Translucent smoked optical glass ribbons floating over a dark matte carbon plane,
-  precision micro-grid etched faintly in deep shadow, calm uncluttered top edge
-  suited for macOS notch and menu bar, architectural light study, ultra sharp
+  precision micro-grid etched faintly in deep shadow, calm smooth unobstructed top edge,
+  architectural light study, ultra sharp
 variants:
   dark:
     lighting: "midnight graphite void, controlled amber and cool titanium light caustics"

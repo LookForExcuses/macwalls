@@ -133,6 +133,18 @@ struct ContentView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 5) {
+                            Text("Палитра и настроение")
+                                .font(.caption)
+                                .foregroundStyle(StudioPalette.textSecondary)
+                            Picker("Палитра", selection: $vm.palette) {
+                                ForEach(PaletteChoice.allCases) { item in
+                                    Text(item.title).tag(item)
+                                }
+                            }
+                            .labelsHidden()
+                        }
+
+                        VStack(alignment: .leading, spacing: 5) {
                             Text("Дисплей")
                                 .font(.caption)
                                 .foregroundStyle(StudioPalette.textSecondary)
@@ -152,10 +164,52 @@ struct ContentView: View {
                             Picker("Модель", selection: $vm.modelChoice) {
                                 Text("Auto (по памяти Mac)").tag("auto")
                                 Text("FLUX.2 Klein 4B").tag("flux2-klein-4b")
+                                Text("FLUX.2 Klein 9B (детальнее)").tag("flux2-klein-9b")
+                                Text("Z-Image Turbo (глянец Apple)").tag("z-image-turbo")
                                 Text("FLUX.1 Schnell").tag("schnell")
                                 Text("FLUX.1 Dev").tag("dev")
                             }
                             .labelsHidden()
+                        }
+
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("Качество")
+                                    .font(.caption)
+                                    .foregroundStyle(StudioPalette.textSecondary)
+                                Picker("Качество", selection: $vm.quality) {
+                                    ForEach(QualityChoice.allCases) { item in
+                                        Text(item.title).tag(item)
+                                    }
+                                }
+                                .labelsHidden()
+                            }
+
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("Цветокоррекция")
+                                    .font(.caption)
+                                    .foregroundStyle(StudioPalette.textSecondary)
+                                Picker("Цветокоррекция", selection: $vm.grade) {
+                                    ForEach(ColorGradeChoice.allCases) { item in
+                                        Text(item.title).tag(item)
+                                    }
+                                }
+                                .labelsHidden()
+                            }
+                        }
+
+                        if vm.mode != .dynamic {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("Варианты за запуск")
+                                    .font(.caption)
+                                    .foregroundStyle(StudioPalette.textSecondary)
+                                Picker("Варианты", selection: $vm.batchCount) {
+                                    Text("1 обои").tag(1)
+                                    Text("Серия из 3 сидов").tag(3)
+                                }
+                                .pickerStyle(.segmented)
+                                .labelsHidden()
+                            }
                         }
 
                         VStack(alignment: .leading, spacing: 5) {
@@ -174,7 +228,7 @@ struct ContentView: View {
                             Text("Дополнение к промпту")
                                 .font(.caption)
                                 .foregroundStyle(StudioPalette.textSecondary)
-                            TextField("например: brushed dark cobalt", text: $vm.extraPrompt)
+                            TextField("например: iridescent teal highlights", text: $vm.extraPrompt)
                                 .textFieldStyle(.roundedBorder)
                         }
 
@@ -391,6 +445,38 @@ struct ContentView: View {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
+            // Batch switcher strip (only rendered when multi-seed series generated real variants)
+            if !vm.generatedBatchURLs.isEmpty {
+                HStack(spacing: 8) {
+                    Text("Варианты серии:")
+                        .font(.caption)
+                        .foregroundStyle(StudioPalette.textSecondary)
+
+                    ForEach(Array(vm.generatedBatchURLs.enumerated()), id: \.element) { idx, itemURL in
+                        let isSelected = vm.latestOutputURL == itemURL
+                        Button {
+                            vm.selectBatchVariant(itemURL)
+                        } label: {
+                            Text("#\(idx + 1)")
+                                .font(.caption.monospacedDigit().weight(isSelected ? .semibold : .regular))
+                                .foregroundStyle(isSelected ? StudioPalette.accentInk : StudioPalette.textPrimary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6)
+                                        .fill(isSelected ? StudioPalette.accent : StudioPalette.surface)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6)
+                                        .stroke(isSelected ? StudioPalette.accent : StudioPalette.hairline, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer()
+                }
+            }
+
             // Bottom metadata & utilities (no decorative pill stacks)
             HStack(spacing: 12) {
                 if let url = vm.latestOutputURL {
@@ -460,6 +546,9 @@ struct ContentView: View {
         }
         .padding(20)
         .onChange(of: vm.display) { _, _ in
+            vm.refreshDoctorForDisplay()
+        }
+        .onChange(of: vm.quality) { _, _ in
             vm.refreshDoctorForDisplay()
         }
         .onChange(of: vm.mode) { _, _ in

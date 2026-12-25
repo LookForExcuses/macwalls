@@ -1,0 +1,17 @@
+name: "Sequoia Liquid Prism"
+author: "oleggaponov"
+category: "apple-studio"
+aspect: "16:10"
+menu_bar_safe: true
+recommended_seed: 6412
+negative_hints: "text, watermark, logo, noisy grain, muddy darks, flat lighting, harsh grid lines, people"
+base_prompt: >
+  Sculptural fluid ribbons of thick translucent optical glass and glossy anodized curves
+  sweeping gracefully across the lower two-thirds of the frame, rich subsurface light refraction,
+  smooth seamless studio cyclorama backdrop with generous uncluttered negative space along the upper edge,
+  Apple industrial color study, ultra-clean glossy reflections, Hasselblad medium format clarity
+variants:
+  dark:
+    lighting: "deep midnight indigo studio backdrop transitioning into vibrant cobalt blue, bioluminescent cyan and warm coral glass highlights"
+  light:
+    lighting: "luminous alabaster pearl backdrop with translucent glacier blue, soft apricot and mint prism ribbons"

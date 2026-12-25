@@ -1,0 +1,17 @@
+name: "Sonoma Golden Ridge"
+author: "oleggaponov"
+category: "aerial-depth"
+aspect: "16:10"
+menu_bar_safe: true
+recommended_seed: 3108
+negative_hints: "text, watermark, trees cluttering top edge, powerlines, buildings, washed out sky, low contrast"
+base_prompt: >
+  Aerial fine-art landscape of sculpted layered alpine sandstone ridges and golden sand dunes
+  emerging cleanly against a smooth calm upper sky for effortless depth separation,
+  crisp atmospheric haze between mountain planes, rich organic geological contours,
+  shot on medium format phase one camera, luminous high dynamic range tones
+variants:
+  dark:
+    lighting: "rich violet-indigo twilight sky fading into warm amber rim light, burnt coral peaks and deep sapphire valleys"
+  light:
+    lighting: "clear golden hour morning light, warm honey-gold ridge highlights, crisp azure horizon and soft pastel mist"

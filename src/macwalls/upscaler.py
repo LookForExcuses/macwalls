@@ -1,15 +1,24 @@
-"""Retina upscaling, Menu Bar safe framing, and Display P3 color tagging."""
+"""Retina upscaling, studio color grading, Menu Bar framing, and Display P3 ICC."""
 
 from __future__ import annotations
 
+import math
 import shutil
 from pathlib import Path
 
-from PIL import Image, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageOps
 
 from macwalls.generator import stream_subprocess
 
 DISPLAY_P3_ICC_PATH = Path("/System/Library/ColorSync/Profiles/Display P3.icc")
+COLOR_GRADES = ("vivid", "natural", "raw")
+
+_BAYER_4X4 = (
+    (0, 8, 2, 10),
+    (12, 4, 14, 6),
+    (3, 11, 1, 9),
+    (15, 7, 13, 5),
+)
 
 
 class UpscaleError(RuntimeError):
@@ -28,18 +37,93 @@ def choose_upscaler(requested: str, preferred: str) -> str:
     return chosen
 
 
-def apply_menu_bar_vignette(image: Image.Image, strip_ratio: float = 0.045, max_alpha: int = 85) -> Image.Image:
+def _build_s_curve_lut(strength: float) -> list[int]:
+    return [
+        max(0, min(255, round(((i / 255.0) - strength * math.sin(2.0 * math.pi * (i / 255.0))) * 255.0)))
+        for i in range(256)
+    ]
+
+
+def _build_vibrance_lut(boost: float) -> list[int]:
+    out: list[int] = []
+    for i in range(256):
+        t = i / 255.0
+        # Boost muted mid-tones cleanly while protecting already saturated neon tones.
+        v = t + boost * t * ((1.0 - t) ** 1.15)
+        out.append(max(0, min(255, round(v * 255.0))))
+    return out
+
+
+def _apply_ordered_deband(image: Image.Image) -> Image.Image:
+    """Apply subtle +/-1 RGB Bayer dithering to smooth gradients against 8-bit banding."""
+    width, height = image.size
+    tile_size = 64
+    pos_tile = Image.new("RGB", (tile_size, tile_size), (0, 0, 0))
+    neg_tile = Image.new("RGB", (tile_size, tile_size), (0, 0, 0))
+    pos_px = pos_tile.load()
+    neg_px = neg_tile.load()
+    for y in range(tile_size):
+        row = _BAYER_4X4[y & 3]
+        for x in range(tile_size):
+            val = row[x & 3]
+            if val <= 3:
+                pos_px[x, y] = (1, 1, 1)
+            elif val >= 12:
+                neg_px[x, y] = (1, 1, 1)
+
+    pos_mask = Image.new("RGB", (width, height), (0, 0, 0))
+    neg_mask = Image.new("RGB", (width, height), (0, 0, 0))
+    for y in range(0, height, tile_size):
+        for x in range(0, width, tile_size):
+            pos_mask.paste(pos_tile, (x, y))
+            neg_mask.paste(neg_tile, (x, y))
+
+    out = ImageChops.add(image, pos_mask)
+    return ImageChops.subtract(out, neg_mask)
+
+
+def apply_studio_color_grade(image: Image.Image, grade: str = "vivid") -> Image.Image:
+    """Apply studio contrast curve, midtone vibrance, and gradient debanding."""
+    if grade not in COLOR_GRADES:
+        raise ValueError(f"Unsupported color grade '{grade}'. Use: {', '.join(COLOR_GRADES)}")
+    rgb = image.convert("RGB")
+    if grade == "raw":
+        return rgb
+
+    curve_strength = 0.036 if grade == "vivid" else 0.018
+    rgb = rgb.point(_build_s_curve_lut(curve_strength) * 3)
+
+    if grade == "vivid":
+        h, s, v = rgb.convert("HSV").split()
+        s = s.point(_build_vibrance_lut(0.28))
+        rgb = Image.merge("HSV", (h, s, v)).convert("RGB")
+        rgb = ImageEnhance.Contrast(rgb).enhance(1.04)
+
+    return _apply_ordered_deband(rgb)
+
+
+def apply_menu_bar_vignette(
+    image: Image.Image,
+    strip_ratio: float = 0.045,
+    max_alpha: int = 80,
+    variant: str = "dark",
+) -> Image.Image:
     """Apply a subtle top gradient so macOS Menu Bar labels and Notch stay clean."""
     width, height = image.size
     strip_height = max(1, int(height * strip_ratio))
     rgba = image.convert("RGBA")
 
+    # Skip dark band on light wallpapers so sunlit skies and pearl textures remain clean.
+    is_light = variant.lower() == "light"
+    rgb_fill = (248, 250, 252) if is_light else (8, 10, 14)
+    effective_alpha = 20 if is_light else max_alpha
+
     # Build a 1px-wide vertical gradient strip and resize horizontally for speed.
     gradient = Image.new("RGBA", (1, strip_height), (0, 0, 0, 0))
     pixels = gradient.load()
     for y in range(strip_height):
-        alpha = int(max_alpha * (1.0 - (y / strip_height)) ** 1.4)
-        pixels[0, y] = (8, 10, 14, alpha)
+        alpha = int(effective_alpha * (1.0 - (y / strip_height)) ** 1.4)
+        pixels[0, y] = (*rgb_fill, alpha)
     top_band = gradient.resize((width, strip_height), Image.Resampling.BILINEAR)
 
     overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
@@ -116,6 +200,8 @@ def upscale_and_fit(
     upscaler: str = "pillow",
     menu_bar_safe: bool = True,
     apply_display_p3: bool = True,
+    grade: str = "vivid",
+    variant: str = "dark",
 ) -> Path:
     """Upscale a generated image to exact Mac Retina dimensions and polish for macOS."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -132,9 +218,10 @@ def upscale_and_fit(
                 centering=(0.5, 0.5),
             )
             if upscaler == "pillow":
-                fitted = fitted.filter(ImageFilter.UnsharpMask(radius=1.1, percent=65, threshold=2))
+                fitted = fitted.filter(ImageFilter.UnsharpMask(radius=1.1, percent=72, threshold=2))
+            fitted = apply_studio_color_grade(fitted, grade=grade)
             if menu_bar_safe:
-                fitted = apply_menu_bar_vignette(fitted)
+                fitted = apply_menu_bar_vignette(fitted, variant=variant)
 
             save_kwargs: dict[str, object] = {"format": "PNG", "optimize": True}
             if apply_display_p3 and DISPLAY_P3_ICC_PATH.is_file():

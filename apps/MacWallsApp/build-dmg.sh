@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-VERSION="${1:-0.1.1}"
+VERSION="${1:-0.2.0}"
 APP_BUNDLE="$REPO_ROOT/dist/MacWalls.app"
 DMG_PATH="$REPO_ROOT/dist/MacWalls-${VERSION}-arm64.dmg"
 STAGING_DIR="$(mktemp -d)"
